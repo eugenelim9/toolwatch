@@ -4,11 +4,13 @@ The live request still uses the original URL. Only retained text is scrubbed.
 Schemeless, one-slash, scheme-relative, and extra-slash URLs are scrubbed too:
 a missing ``://``, extra slashes after the scheme (``http:///``), or a ``://``
 that appears only later in the query, fragment, or path, is not a reason to
-keep a query token or userinfo. Leading space or NBSP, space before the
-colon, and a backslash or fullwidth solidus in the slash run are separators
-too. A password that exists only inside a non-sensitive query value is scrubbed.
+keep a query token or userinfo. A separator is a class, not the last
+reported codepoint: Unicode spaces and format characters, a scheme colon
+and its confusables, and any non-authority codepoint in the slash run.
+A password that exists only inside a non-sensitive query value is scrubbed.
 """
 import re
+import unicodedata
 import urllib.parse
 
 _EXACT = {"token", "key", "api_key", "secret", "password", "auth", "signature"}
@@ -26,46 +28,95 @@ def is_sensitive_param(name):
 
 
 _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
-_SCHEME_NAME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*")
-_SOFT_WS = " \u00a0"
-_SEP_CHARS = "/\\\uFF0F \u00a0"
+_SCHEME_CONTINUE = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+.-")
+# Stops the slash run. Letters and numbers are handled by category.
+_AUTHORITY_START = frozenset("-._~!$&'()*+,;=%[@?#")
+# UTS #39 confusables of COLON that do not NFKC-fold to ":" and whose
+# names do not contain COLON. Kept as a set so a new confusable is a data
+# change, not another branch in the scanner.
+_COLON_CONFUSABLES = frozenset("\u2236\u205a\u0589\u05c3")
+
+
+def _is_ignorable(ch):
+    """Space and format characters that must not hide the scheme."""
+    return ch.isspace() or unicodedata.category(ch) in {"Cf", "Mn", "Me"}
+
+
+def _is_scheme_delim(ch):
+    """True for ':' and a sibling that still introduces the slash run."""
+    if unicodedata.normalize("NFKC", ch) in {":", ";"}:
+        return True
+    if unicodedata.category(ch) in {"Po", "Sk", "Lm"} and "COLON" in unicodedata.name(ch, ""):
+        return True
+    return ch in _COLON_CONFUSABLES
+
+
+def _ends_separator_run(ch):
+    """True when ``ch`` can start the authority, so the slash run is over."""
+    if ch in _AUTHORITY_START:
+        return True
+    return unicodedata.category(ch)[:1] in {"L", "N"}
+
+
+def _scan_scheme(body):
+    """Return ``(end, ascii_scheme)`` or None.
+
+    Format characters inside the name are skipped so they cannot split
+    ``http`` into something ``urlsplit`` will not treat as a scheme.
+    """
+    if not body or not body[0].isascii() or not body[0].isalpha():
+        return None
+    chars = [body[0]]
+    index = 1
+    while index < len(body):
+        ch = body[index]
+        if _is_ignorable(ch):
+            index += 1
+            continue
+        if ch not in _SCHEME_CONTINUE:
+            break
+        chars.append(ch)
+        index += 1
+    return index, "".join(chars)
 
 
 def _isolate_separator(url):
     """Return ``(normalized, wrapper)`` so ``urlsplit`` can see userinfo.
 
-    ``wrapper`` is ``(leading_ws, ws_before_colon, separators)`` when the
-    caller used leading space/NBSP, space before the colon, or a backslash,
-    fullwidth solidus, or space inside the slash run. ``None`` means the
-    existing parser already handles this string, including a pure backslash
-    run.
+    ``wrapper`` is ``(prefix_through_delim, separators)`` when leading
+    ignorables, a non-ASCII scheme delimiter, or a non-ASCII slash run
+    would hide userinfo. ``None`` means the existing parser already handles
+    this string, including a pure ASCII slash or backslash run.
     """
     lead_len = 0
-    while lead_len < len(url) and url[lead_len] in _SOFT_WS:
+    while lead_len < len(url) and _is_ignorable(url[lead_len]):
         lead_len += 1
     body = url[lead_len:]
-    name = _SCHEME_NAME.match(body)
-    if not name:
+    scanned = _scan_scheme(body)
+    if not scanned:
         return url, None
-    index = name.end()
-    while index < len(body) and body[index] in _SOFT_WS:
+    name_end, ascii_scheme = scanned
+    index = name_end
+    while index < len(body) and _is_ignorable(body[index]):
         index += 1
-    if index >= len(body) or body[index] != ":":
+    if index >= len(body) or not _is_scheme_delim(body[index]):
         return url, None
     seps_end = index + 1
-    while seps_end < len(body) and body[seps_end] in _SEP_CHARS:
+    while seps_end < len(body) and not _ends_separator_run(body[seps_end]):
         seps_end += 1
     seps = body[index + 1:seps_end]
     if not seps:
         return url, None
-    lead = url[:lead_len]
-    ws = body[name.end():index]
-    if not lead and not ws and set(seps) <= {"/"}:
+    noisy = (
+        lead_len
+        or body[index] != ":"
+        or any(_is_ignorable(ch) for ch in body[:index])
+    )
+    if not noisy and (set(seps) <= {"/"} or set(seps) <= {"\\"}):
         return url, None
-    if not lead and not ws and set(seps) <= {"\\"}:
-        return url, None
-    normalized = body[:name.end()] + ":" + ("/" * len(seps)) + body[seps_end:]
-    return normalized, (lead, ws, seps)
+    prefix = url[:lead_len + index + 1]
+    normalized = ascii_scheme + ":" + ("/" * len(seps)) + body[seps_end:]
+    return normalized, (prefix, seps)
 
 
 def _prepare_for_parse(url):
@@ -125,15 +176,15 @@ def _restore_shape(redacted, mode, prefix):
 
 
 def _reapply_separator(redacted, wrapper):
-    lead, ws, seps = wrapper
+    prefix, seps = wrapper
     match = _SCHEME.match(redacted)
     if not match:
-        return lead + redacted
+        return prefix + redacted
     after = redacted[match.end():]
     count = len(seps)
     if count and after.startswith("/" * count):
         after = seps + after[count:]
-    return lead + redacted[:match.end() - 1] + ws + ":" + after
+    return prefix + after
 
 
 def _looks_like_url(url):

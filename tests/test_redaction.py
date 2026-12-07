@@ -531,6 +531,79 @@ class TestSecretRedaction(unittest.TestCase):
                 self.assertIn("host.test", redacted)
                 self.assertIn(canary, secret_values(url))
 
+    def test_separator_codepoint_class_absent_from_every_sink(self):
+        # Break: _SOFT_WS is only space/NBSP, _SEP_CHARS is only / \ U+FF0F
+        # space/NBSP, and the scheme colon is only U+003A. One sibling in
+        # that position stores the password again.
+        shapes = (
+            ("ideo", "\u3000http:///user:TWCP-ideo@host.test/x", "TWCP-ideo"),
+            ("em", "\u2003http:///user:TWCP-em@host.test/x", "TWCP-em"),
+            ("thin", "\u2009http:///user:TWCP-thin@host.test/x", "TWCP-thin"),
+            ("nnbsp", "\u202fhttp:///user:TWCP-nnbsp@host.test/x", "TWCP-nnbsp"),
+            ("zwsp", "\u200bhttp:///user:TWCP-zwsp@host.test/x", "TWCP-zwsp"),
+            ("en-space", "\u2002http:///user:TWCP-en@host.test/x", "TWCP-en"),
+            ("zwnj", "\u200chttp:///user:TWCP-zwnj@host.test/x", "TWCP-zwnj"),
+            ("div-slash", "http:/\u2215/user:TWCP-div@host.test/x", "TWCP-div"),
+            ("frac-slash", "http:\u2044//user:TWCP-frac@host.test/x", "TWCP-frac"),
+            ("big-solidus", "http:/\u29f8/user:TWCP-big@host.test/x", "TWCP-big"),
+            ("fw-colon", "http\uff1a///user:TWCP-fwc@host.test/x", "TWCP-fwc"),
+            ("space-fw-colon", "http \uff1a///user:TWCP-spfw@host.test/x", "TWCP-spfw"),
+            ("small-colon", "http\ufe55///user:TWCP-smc@host.test/x", "TWCP-smc"),
+            ("fw-backslash", "http:\uff3c/user:TWCP-fwb@host.test/x", "TWCP-fwb"),
+            ("set-minus", "http:\u2216/user:TWCP-minus@host.test/x", "TWCP-minus"),
+            ("rev-op", "http:\u29f5/user:TWCP-rev@host.test/x", "TWCP-rev"),
+        )
+        self._assert_userinfo_absent_from_sinks(shapes)
+
+    def test_separator_classes_cover_unlisted_siblings(self):
+        # Break: special-casing the reported codepoints, so the next Zs, Cf,
+        # slash-like, or colon-like character still stores the password.
+        import unicodedata
+
+        from toolwatch.redact import redact_url, secret_values
+
+        leads = []
+        for cp in range(0x10000):
+            cat = unicodedata.category(chr(cp))
+            if cat in {"Zs", "Zl", "Zp", "Cf"}:
+                leads.append(chr(cp))
+        self.assertGreater(len(leads), 20)
+        for ch in leads:
+            canary = "TWCP-lead"
+            url = ch + "http:///user:" + canary + "@host.test/x"
+            redacted = redact_url(url)
+            self.assertNotEqual(redacted, url, "U+%04X" % ord(ch))
+            self.assertNotIn(canary, redacted, "U+%04X" % ord(ch))
+            self.assertIn("***:***@", redacted, "U+%04X" % ord(ch))
+
+        runs = (
+            "\u2215", "\u2044", "\u29f8", "\u1735", "\uff0f",
+            "\uff3c", "\u2216", "\u29f5", "\u29f9", "\ufe68",
+            "\u2571", "\u2572", "\u200b", "\u3000",
+        )
+        for ch in runs:
+            canary = "TWCP-run"
+            url = "http:/" + ch + "/user:" + canary + "@host.test/x"
+            self.assertIn(canary, url)
+            self.assertNotIn("***", url)
+            redacted = redact_url(url)
+            self.assertNotEqual(redacted, url, "U+%04X" % ord(ch))
+            self.assertNotIn(canary, redacted, "U+%04X" % ord(ch))
+            self.assertIn("***:***@", redacted, "U+%04X" % ord(ch))
+            self.assertIn(canary, secret_values(url), "U+%04X" % ord(ch))
+
+        colons = ("\uff1a", "\ufe55", "\ufe13", "\u2236", "\u02f8", "\ua789", "\u1365")
+        for ch in colons:
+            canary = "TWCP-col"
+            url = "http" + ch + "///user:" + canary + "@host.test/x"
+            self.assertIn(canary, url)
+            self.assertNotIn("***", url)
+            redacted = redact_url(url)
+            self.assertNotEqual(redacted, url, "U+%04X" % ord(ch))
+            self.assertNotIn(canary, redacted, "U+%04X" % ord(ch))
+            self.assertIn("***:***@", redacted, "U+%04X" % ord(ch))
+            self.assertIn(canary, secret_values(url), "U+%04X" % ord(ch))
+
     def _assert_userinfo_absent_from_sinks(self, shapes):
         from toolwatch.redact import redact_url, secret_values
         import os
