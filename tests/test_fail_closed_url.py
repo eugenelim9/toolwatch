@@ -73,6 +73,52 @@ def _shapes(canary_for):
 
 
 class TestFailClosedUrlStorage(unittest.TestCase):
+    def test_fragment_userinfo_is_not_stored(self):
+        # Break: keeping the fragment verbatim, so search-and-replace is the
+        # only thing standing between the password and the stored URL.
+        from toolwatch.redact import redact_url, secret_values
+
+        canary = _canary("frag")
+        url = "http://host.test/x#user:" + canary + "@evil.test"
+        encoded = "http://host.test/x#user%3A" + canary + "%40evil.test"
+        for name, raw in (("literal", url), ("percent", encoded)):
+            with self.subTest(shape=name):
+                self.assertIn(canary, raw)
+                if name == "literal":
+                    self.assertNotEqual(secret_values(raw), [])
+                else:
+                    self.assertEqual(secret_values(raw), [])
+                stored = redact_url(raw)
+                self.assertNotEqual(stored, raw)
+                self.assertNotIn(canary, stored)
+                self.assertNotIn("@", stored)
+                self.assertNotIn("evil.test", stored)
+                self.assertEqual(stored, "http://host.test/x")
+
+    def test_diagnostic_text_is_not_rebuilt(self):
+        # Break: scrub_obj running the URL rebuild on every string, so a
+        # drift detail that contains '?' or '/' is stored as blocked.
+        from toolwatch.redact import scrub_obj
+
+        detail = "$.data: missing key next_url?"
+        schema = "schema: /properties/a missing"
+        row = scrub_obj(
+            {
+                "url": "http://host.test/x",
+                "error": detail,
+                "drift_details": [schema],
+            },
+            urls=["http://host.test/x"],
+        )
+        self.assertEqual(row["error"], detail)
+        self.assertEqual(row["drift_details"], [schema])
+        self.assertEqual(row["url"], "http://host.test/x")
+
+    def test_port_zero_is_kept(self):
+        from toolwatch.redact import redact_url
+
+        self.assertEqual(redact_url("http://host.test:0/x"), "http://host.test:0/x")
+
     def test_parse_failure_is_blocked_not_the_caller_string_or_exception(self):
         # Break: redact_url returning the input, or probe storing str(ValueError)
         # which quotes the netloc.

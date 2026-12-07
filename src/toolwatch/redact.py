@@ -308,12 +308,13 @@ def _stored_from_parts(parts, *, embedded):
     host = parts.hostname or ""
     if host and ":" in host and not host.startswith("["):
         host = f"[{host}]"
-    port = f":{parts.port}" if parts.port else ""
+    port = f":{parts.port}" if parts.port is not None else ""
     path = _drop_at_segments(parts.path or "")
     query = _redact_query(parts.query, embedded=embedded)
     fragment = parts.fragment or ""
     if "=" in fragment:
         fragment = _redact_query(fragment, embedded=embedded)
+    fragment = _drop_at_segments(fragment)
     return urllib.parse.urlunsplit((parts.scheme, host + port, path, query, fragment))
 
 
@@ -327,9 +328,15 @@ def _drop_at_segments(path):
 
 
 def _segment_has_at(segment):
-    if "@" in segment:
-        return True
-    return "@" in urllib.parse.unquote(segment)
+    decoded = segment
+    for _ in range(4):
+        if "@" in decoded:
+            return True
+        nxt = urllib.parse.unquote(decoded)
+        if nxt == decoded:
+            return False
+        decoded = nxt
+    return "@" in decoded
 
 
 def secret_values(url):
@@ -385,8 +392,13 @@ def _cut_controls(text):
 
 
 def scrub_obj(value, urls=()):
+    """Scrub secrets out of a report object.
+
+    URL storage is ``redact_url``, applied by the probe to URL fields before
+    this walk. Running that rebuild on every string turns drift text that
+    happens to contain ``?`` or ``/`` into ``blocked``.
+    """
     if isinstance(value, str):
-        value = redact_url(value)
         return scrub_text(value, urls)
     if isinstance(value, list):
         return [scrub_obj(item, urls) for item in value]
