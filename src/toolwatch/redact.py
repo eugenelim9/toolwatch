@@ -5,8 +5,10 @@ Schemeless, one-slash, scheme-relative, and extra-slash URLs are scrubbed too:
 a missing ``://``, extra slashes after the scheme (``http:///``), or a ``://``
 that appears only later in the query, fragment, or path, is not a reason to
 keep a query token or userinfo. A separator is a class, not the last
-reported codepoint: Unicode spaces and format characters, a scheme colon
-and its confusables, and any non-authority codepoint in the slash run.
+reported codepoint: Unicode spaces and format characters, UTS #39
+one-codepoint confusables of space, colon, solidus, and reverse solidus,
+a character whose name contains COLON in any category, and any
+non-authority codepoint in the slash run.
 A password that exists only inside a non-sensitive query value is scrubbed.
 """
 import re
@@ -29,30 +31,62 @@ def is_sensitive_param(name):
 
 _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 _SCHEME_CONTINUE = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+.-")
-# Stops the slash run. Letters and numbers are handled by category.
+# Stops the slash run. Letters and numbers stop it unless they are a
+# one-codepoint UTS #39 solidus or reverse-solidus confusable.
 _AUTHORITY_START = frozenset("-._~!$&'()*+,;=%[@?#")
-# UTS #39 confusables of COLON that do not NFKC-fold to ":" and whose
-# names do not contain COLON. Kept as a set so a new confusable is a data
-# change, not another branch in the scanner.
-_COLON_CONFUSABLES = frozenset("\u2236\u205a\u0589\u05c3")
+# One-codepoint skeletons from UTS #39 confusables.txt 18.0.0. A sibling
+# of a separator this scanner already claims is a data change, not a new
+# branch. Named colons that are not in this skeleton (U+2982) are handled
+# by the name check below, in any category.
+_UTS39_COLON = (
+    0x02D0, 0x02F8, 0x0589, 0x05C3, 0x0703, 0x0704, 0x0831, 0x0903,
+    0x0A83, 0x1361, 0x1393, 0x16EC, 0x1803, 0x1809, 0x205A, 0x2236,
+    0xA4FD, 0xA789, 0xFE13, 0xFE30, 0xFE55, 0xFF1A, 0x1015B, 0x10AF5,
+    0x11002, 0x11082, 0x11182, 0x1123A, 0x115BE, 0x116AC, 0x11838,
+    0x11DD9, 0x1D108,
+)
+_UTS39_SOLIDUS = (
+    0x1735, 0x2041, 0x2044, 0x2215, 0x2571, 0x27CB, 0x29F8, 0x2CC6,
+    0x2CC7, 0x2F03, 0x3033, 0x30CE, 0x31D2, 0x31D3, 0x4E3F, 0xFF0F,
+    0xFF89, 0x1D23A,
+)
+_UTS39_REVERSE_SOLIDUS = (
+    0x2216, 0x2572, 0x27CD, 0x29F5, 0x29F9, 0x2F02, 0x31D4, 0x4E36,
+    0xFE68, 0xFF3C, 0x1D20F, 0x1D23B,
+)
+_UTS39_SPACE = (
+    0x00A0, 0x1680, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007,
+    0x2008, 0x2009, 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x2800,
+    0x3000,
+)
+_COLON_CONFUSABLES = frozenset(chr(cp) for cp in _UTS39_COLON)
+_SLASH_CONFUSABLES = frozenset(chr(cp) for cp in _UTS39_SOLIDUS + _UTS39_REVERSE_SOLIDUS)
+_SPACE_CONFUSABLES = frozenset(chr(cp) for cp in _UTS39_SPACE)
 
 
 def _is_ignorable(ch):
     """Space and format characters that must not hide the scheme."""
-    return ch.isspace() or unicodedata.category(ch) in {"Cf", "Mn", "Me"}
+    return (
+        ch.isspace()
+        or unicodedata.category(ch) in {"Cf", "Mn", "Me"}
+        or ch in _SPACE_CONFUSABLES
+    )
 
 
 def _is_scheme_delim(ch):
     """True for ':' and a sibling that still introduces the slash run."""
     if unicodedata.normalize("NFKC", ch) in {":", ";"}:
         return True
-    if unicodedata.category(ch) in {"Po", "Sk", "Lm"} and "COLON" in unicodedata.name(ch, ""):
+    # Any category. Po/Sk/Lm misses U+2982 (Sm) and other named colons.
+    if "COLON" in unicodedata.name(ch, ""):
         return True
     return ch in _COLON_CONFUSABLES
 
 
 def _ends_separator_run(ch):
     """True when ``ch`` can start the authority, so the slash run is over."""
+    if ch in _SLASH_CONFUSABLES:
+        return False
     if ch in _AUTHORITY_START:
         return True
     return unicodedata.category(ch)[:1] in {"L", "N"}
