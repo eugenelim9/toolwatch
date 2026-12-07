@@ -4,7 +4,9 @@ The live request still uses the original URL. Only retained text is scrubbed.
 Schemeless, one-slash, scheme-relative, and extra-slash URLs are scrubbed too:
 a missing ``://``, extra slashes after the scheme (``http:///``), or a ``://``
 that appears only later in the query, fragment, or path, is not a reason to
-keep a query token or userinfo.
+keep a query token or userinfo. Leading space or NBSP, space before the
+colon, and a backslash or fullwidth solidus in the slash run are separators
+too. A password that exists only inside a non-sensitive query value is scrubbed.
 """
 import re
 import urllib.parse
@@ -24,9 +26,58 @@ def is_sensitive_param(name):
 
 
 _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+_SCHEME_NAME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*")
+_SOFT_WS = " \u00a0"
+_SEP_CHARS = "/\\\uFF0F \u00a0"
+
+
+def _isolate_separator(url):
+    """Return ``(normalized, wrapper)`` so ``urlsplit`` can see userinfo.
+
+    ``wrapper`` is ``(leading_ws, ws_before_colon, separators)`` when the
+    caller used leading space/NBSP, space before the colon, or a backslash,
+    fullwidth solidus, or space inside the slash run. ``None`` means the
+    existing parser already handles this string, including a pure backslash
+    run.
+    """
+    lead_len = 0
+    while lead_len < len(url) and url[lead_len] in _SOFT_WS:
+        lead_len += 1
+    body = url[lead_len:]
+    name = _SCHEME_NAME.match(body)
+    if not name:
+        return url, None
+    index = name.end()
+    while index < len(body) and body[index] in _SOFT_WS:
+        index += 1
+    if index >= len(body) or body[index] != ":":
+        return url, None
+    seps_end = index + 1
+    while seps_end < len(body) and body[seps_end] in _SEP_CHARS:
+        seps_end += 1
+    seps = body[index + 1:seps_end]
+    if not seps:
+        return url, None
+    lead = url[:lead_len]
+    ws = body[name.end():index]
+    if not lead and not ws and set(seps) <= {"/"}:
+        return url, None
+    if not lead and not ws and set(seps) <= {"\\"}:
+        return url, None
+    normalized = body[:name.end()] + ":" + ("/" * len(seps)) + body[seps_end:]
+    return normalized, (lead, ws, seps)
 
 
 def _prepare_for_parse(url):
+    """Return ``(parseable, mode, prefix)`` so userinfo and query are visible."""
+    normalized, wrapper = _isolate_separator(url)
+    prepared, mode, prefix = _prepare_core(normalized)
+    if wrapper is None:
+        return prepared, mode, prefix
+    return prepared, "wrapped", (wrapper, mode, prefix)
+
+
+def _prepare_core(url):
     """Return ``(parseable, mode, prefix)`` so userinfo and query are visible.
 
     ``urlsplit`` only treats userinfo as the authority when exactly ``//``
@@ -54,6 +105,9 @@ def _prepare_for_parse(url):
 
 
 def _restore_shape(redacted, mode, prefix):
+    if mode == "wrapped":
+        wrapper, inner_mode, inner_prefix = prefix
+        return _reapply_separator(_restore_shape(redacted, inner_mode, inner_prefix), wrapper)
     if mode == "asis":
         return redacted
     if mode == "extra-slash":
@@ -70,6 +124,18 @@ def _restore_shape(redacted, mode, prefix):
     return redacted
 
 
+def _reapply_separator(redacted, wrapper):
+    lead, ws, seps = wrapper
+    match = _SCHEME.match(redacted)
+    if not match:
+        return lead + redacted
+    after = redacted[match.end():]
+    count = len(seps)
+    if count and after.startswith("/" * count):
+        after = seps + after[count:]
+    return lead + redacted[:match.end() - 1] + ws + ":" + after
+
+
 def _looks_like_url(url):
     """True when ``url`` might carry userinfo or a query, not prose.
 
@@ -82,7 +148,7 @@ def _looks_like_url(url):
     return match is not None and "/" in url[match.end():]
 
 
-def redact_url(url):
+def redact_url(url, *, embedded=True):
     """Return ``url`` with userinfo and sensitive query values replaced."""
     if not isinstance(url, str) or not url:
         return url
@@ -102,8 +168,10 @@ def redact_url(url):
                 netloc = f"{_REDACTED}:{_REDACTED}@{host}{port}"
             else:
                 netloc = f"{_REDACTED}@{host}{port}"
-        query = _redact_query(parts.query)
-        fragment = _redact_query(parts.fragment) if "=" in (parts.fragment or "") else parts.fragment
+        query = _redact_query(parts.query, embedded=embedded)
+        fragment = parts.fragment
+        if "=" in (parts.fragment or ""):
+            fragment = _redact_query(parts.fragment, embedded=embedded)
     except ValueError:
         return _redact_query_tails(url)
     if netloc == parts.netloc and query == parts.query and fragment == parts.fragment:
@@ -145,6 +213,15 @@ def secret_values(url):
             raw = _raw_query_value(parts.query, key)
             if raw and raw not in values:
                 values.append(raw)
+        else:
+            _append_embedded_password(values, value)
+    if parts.fragment and "@" in parts.fragment:
+        if "=" in parts.fragment:
+            texts = [value for _key, value in urllib.parse.parse_qsl(parts.fragment, keep_blank_values=True)]
+        else:
+            texts = [parts.fragment]
+        for text in texts:
+            _append_embedded_password(values, text)
     return [value for value in values if len(value) >= 4]
 
 
@@ -182,7 +259,7 @@ def scrub_obj(value, urls=()):
     return value
 
 
-def _redact_query(query):
+def _redact_query(query, *, embedded=True):
     if not query:
         return query
     items = []
@@ -190,12 +267,41 @@ def _redact_query(query):
         if "=" not in piece:
             items.append(piece)
             continue
-        name, _value = piece.split("=", 1)
+        name, value = piece.split("=", 1)
         if is_sensitive_param(urllib.parse.unquote_plus(name)):
             items.append(f"{name}={_REDACTED}")
+        elif embedded:
+            items.append(f"{name}={_redact_embedded_userinfo(value)}")
         else:
             items.append(piece)
     return "&".join(items)
+
+
+def _append_embedded_password(values, text):
+    password = _password_from_prepared(text)
+    if password and password not in values:
+        values.append(password)
+
+
+def _password_from_prepared(url):
+    if not isinstance(url, str) or "@" not in url:
+        return None
+    try:
+        prepared, _mode, _prefix = _prepare_for_parse(_cut_controls(url))
+        parts = urllib.parse.urlsplit(prepared)
+    except ValueError:
+        return None
+    if not parts.password:
+        return None
+    return urllib.parse.unquote(parts.password)
+
+
+def _redact_embedded_userinfo(value):
+    if not value or "@" not in value or ":" not in value:
+        return value
+    if not _password_from_prepared(value):
+        return value
+    return redact_url(value, embedded=False)
 
 
 def _raw_query_value(query, key):
