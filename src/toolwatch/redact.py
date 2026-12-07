@@ -2,7 +2,8 @@
 
 The live request still uses the original URL. Only retained text is scrubbed.
 Schemeless, one-slash, and scheme-relative URLs are scrubbed too: a missing
-``://`` is not a reason to keep a query token or userinfo.
+``://``, or a ``://`` that appears only later in the query, fragment, or path,
+is not a reason to keep a query token or userinfo.
 """
 import re
 import urllib.parse
@@ -27,14 +28,17 @@ _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 def _prepare_for_parse(url):
     """Return ``(parseable, mode, prefix)`` so userinfo and query are visible.
 
-    ``urlsplit`` only treats userinfo as the authority when ``//`` is present.
-    Prepend a dummy scheme, or insert the missing slash. ``_restore_shape``
-    strips that change so the stored URL keeps the caller's shape.
+    ``urlsplit`` only treats userinfo as the authority when ``//`` follows the
+    scheme. A ``://`` later in the query, fragment, or path is not that
+    separator: ``user:secret@host/x?next=http://other`` would otherwise keep
+    the password. Prepend a dummy scheme, or insert the missing slash.
+    ``_restore_shape`` strips that change so the stored URL keeps the caller's
+    shape.
     """
-    if "://" in url:
-        return url, "asis", ""
     match = _SCHEME.match(url)
-    if match and url[match.end():match.end() + 1] == "/" and not url[match.end():].startswith("//"):
+    if match and url[match.end():].startswith("//"):
+        return url, "asis", ""
+    if match and url[match.end():].startswith("/"):
         prefix = url[:match.end()]
         return prefix + "/" + url[match.end():], "one-slash", prefix
     if url.startswith("//"):

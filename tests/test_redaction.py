@@ -189,6 +189,104 @@ class TestSecretRedaction(unittest.TestCase):
             self.assertIn("127.0.0.1", next(item for item in report["targets"] if item["id"] == "schemerel")["url"])
             self.assertIn("host/x", next(item for item in report["targets"] if item["id"] == "userinfo")["url"])
 
+    def test_userinfo_redacted_when_scheme_separator_is_later_in_the_url(self):
+        # Break: _prepare_for_parse treating any '://' as the authority
+        # separator, so urlsplit keeps the password and every sink stores it.
+        shapes = (
+            ("query", "user:TWEMB-query@host.test/x?next=http://example.test/cb", "TWEMB-query"),
+            ("fragment", "user:TWEMB-frag@host.test/x#http://example.test/cb", "TWEMB-frag"),
+            ("path", "user:TWEMB-path@host.test/http://example.test/x", "TWEMB-path"),
+            ("oneslash", "http:/user:TWEMB-slash@host.test/x?next=http://example.test/cb", "TWEMB-slash"),
+            ("schemerel", "//user:TWEMB-rel@host.test/x?next=http://example.test/cb", "TWEMB-rel"),
+        )
+        import os
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            config = tmp_path / "config.json"
+            config.write_text(json.dumps({"targets": [
+                {"id": name, "kind": "http", "url": url}
+                for name, url, _canary in shapes
+            ]}), encoding="utf-8")
+            db = tmp_path / "history.sqlite"
+            json_path = tmp_path / "report.json"
+            md_path = tmp_path / "report.md"
+            env = {**os.environ, "PYTHONPATH": str(SRC)}
+            cli = subprocess.run(
+                [
+                    sys.executable, "-m", "toolwatch", "check",
+                    "--config", str(config), "--allow-private", "--rate-limit", "0",
+                    "--timeout", "1",
+                    "--db", str(db), "--json", str(json_path), "--markdown", str(md_path),
+                ],
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertIn(cli.returncode, (0, 1), cli.stderr)
+            status = subprocess.run(
+                [sys.executable, "-m", "toolwatch", "status", "--db", str(db)],
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(status.returncode, 0, status.stderr)
+            mcp_db = tmp_path / "mcp.sqlite"
+            mcp_line = json.dumps({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "check_now",
+                    "arguments": {"targets": [
+                        {"id": name, "kind": "http", "url": url}
+                        for name, url, _canary in shapes
+                    ]},
+                },
+            })
+            mcp = subprocess.run(
+                [
+                    sys.executable, "-m", "toolwatch.mcp_server",
+                    "--db", str(mcp_db), "--allow-private", "--rate-limit", "0",
+                ],
+                cwd=ROOT,
+                env=env,
+                input=mcp_line + "\n",
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(mcp.returncode, 0, mcp.stderr)
+            con = sqlite3.connect(db)
+            try:
+                detail = "\n".join(row[0] for row in con.execute("SELECT detail_json FROM checks"))
+            finally:
+                con.close()
+            report = json.loads(json_path.read_text(encoding="utf-8"))
+            sqlite_blob = b"".join(path.read_bytes() for path in tmp_path.glob("*.sqlite*"))
+            for name, _url, canary in shapes:
+                sinks = {
+                    "cli-stdout": cli.stdout + cli.stderr,
+                    "json": json_path.read_text(encoding="utf-8"),
+                    "markdown": md_path.read_text(encoding="utf-8"),
+                    "mcp": mcp.stdout + mcp.stderr,
+                    "status": status.stdout + status.stderr,
+                    "detail_json": detail,
+                }
+                for sink, text in sinks.items():
+                    with self.subTest(shape=name, sink=sink):
+                        self.assertNotIn(canary, text, name)
+                with self.subTest(shape=name, sink="sqlite-blob"):
+                    self.assertNotIn(canary.encode(), sqlite_blob, name)
+                with self.subTest(shape=name, sink="url"):
+                    row = next(item for item in report["targets"] if item["id"] == name)
+                    self.assertIn("***", row["url"])
+                    self.assertNotIn(canary, row["url"])
+                    self.assertIn("host.test", row["url"])
+                    self.assertIn("example.test", row["url"])
+
 
 if __name__ == "__main__":
     unittest.main()
