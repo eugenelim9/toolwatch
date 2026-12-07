@@ -8,7 +8,8 @@ keep a query token or userinfo. A separator is a class, not the last
 reported codepoint: Unicode spaces and format characters, UTS #39
 one-codepoint confusables of space, colon, solidus, and reverse solidus,
 a character whose name contains COLON in any category, and any
-non-authority codepoint in the slash run.
+non-authority codepoint in the slash run. The password separator is that
+same colon class, not only ASCII ``:``.
 A password that exists only inside a non-sensitive query value is scrubbed.
 """
 import re
@@ -73,14 +74,36 @@ def _is_ignorable(ch):
     )
 
 
-def _is_scheme_delim(ch):
-    """True for ':' and a sibling that still introduces the slash run."""
-    if unicodedata.normalize("NFKC", ch) in {":", ";"}:
+def _is_colon_confusable(ch):
+    """True for a one-codepoint stand-in for ':', in any category.
+
+    ``SEMICOLON`` contains this substring. Password splitting uses
+    ``_is_password_colon`` so that accident does not become a separator.
+    """
+    if unicodedata.normalize("NFKC", ch) == ":":
         return True
-    # Any category. Po/Sk/Lm misses U+2982 (Sm) and other named colons.
     if "COLON" in unicodedata.name(ch, ""):
         return True
     return ch in _COLON_CONFUSABLES
+
+
+def _is_password_colon(ch):
+    """Password separator: the colon class, not a semicolon.
+
+    ``SEMICOLON`` contains the substring ``COLON``. Treating that as a
+    password separator would split ``user;secret`` and hide a different
+    character class than the one this scanner claims.
+    """
+    if "SEMICOLON" in unicodedata.name(ch, ""):
+        return False
+    return _is_colon_confusable(ch)
+
+
+def _is_scheme_delim(ch):
+    """True for ':' and a sibling that still introduces the slash run."""
+    if unicodedata.normalize("NFKC", ch) == ";":
+        return True
+    return _is_colon_confusable(ch)
 
 
 def _ends_separator_run(ch):
@@ -153,10 +176,41 @@ def _isolate_separator(url):
     return normalized, (prefix, seps)
 
 
+def _ascii_userinfo_colons(url):
+    """Rewrite a confusable password separator to ':' so ``urlsplit`` sees it.
+
+    Only the first colon-class character in the span before ``@`` (after the
+    previous ``/``, ``?``, or ``#``). An ASCII ':' already there is the
+    separator; later confusables stay in the password so the secret text
+    still matches. A URL with no ``@`` is unchanged.
+    """
+    if "@" not in url:
+        return url
+    chars = list(url)
+    changed = False
+    search = 0
+    while search < len(url):
+        at = url.find("@", search)
+        if at < 0:
+            break
+        left = max(url.rfind("/", 0, at), url.rfind("?", 0, at), url.rfind("#", 0, at))
+        for index in range(left + 1, at):
+            ch = url[index]
+            if ch == ":":
+                break
+            if _is_password_colon(ch):
+                chars[index] = ":"
+                changed = True
+                break
+        search = at + 1
+    return "".join(chars) if changed else url
+
+
 def _prepare_for_parse(url):
     """Return ``(parseable, mode, prefix)`` so userinfo and query are visible."""
     normalized, wrapper = _isolate_separator(url)
     prepared, mode, prefix = _prepare_core(normalized)
+    prepared = _ascii_userinfo_colons(prepared)
     if wrapper is None:
         return prepared, mode, prefix
     return prepared, "wrapped", (wrapper, mode, prefix)
