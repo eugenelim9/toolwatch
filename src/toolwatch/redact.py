@@ -267,13 +267,20 @@ def redact_url(url, *, embedded=True):
         return url
     url = _cut_controls(url)
     if not _looks_like_url(url):
+        # Plain text with no URL shape is kept only when it has no scheme
+        # colon, backslash, or percent escape. Anything else is blocked.
+        if "\\" in url or "%" in url or ":" in url:
+            return BLOCKED_URL
         return url
     try:
         prepared, _mode, _prefix = _prepare_for_parse(url)
         parts = urllib.parse.urlsplit(prepared)
-        return _stored_from_parts(parts, embedded=embedded)
+        stored = _stored_from_parts(parts, embedded=embedded)
     except ValueError:
         return BLOCKED_URL
+    if _segment_has_at(stored):
+        return BLOCKED_URL
+    return stored
 
 
 def stored_error(text, urls=()):
@@ -413,15 +420,19 @@ def _redact_query(query, *, embedded=True):
     items = []
     for piece in query.split("&"):
         if "=" not in piece:
-            items.append(piece)
+            if not _segment_has_at(piece):
+                items.append(piece)
             continue
         name, value = piece.split("=", 1)
         if is_sensitive_param(urllib.parse.unquote_plus(name)):
             items.append(f"{name}={_REDACTED}")
-        elif embedded:
-            items.append(f"{name}={_redact_embedded_userinfo(value)}")
-        else:
-            items.append(piece)
+            continue
+        if embedded:
+            value = _redact_embedded_userinfo(value)
+            piece = f"{name}={value}"
+        if _segment_has_at(piece) or _segment_has_at(urllib.parse.unquote_plus(piece)):
+            continue
+        items.append(piece)
     return "&".join(items)
 
 

@@ -719,3 +719,46 @@ class TestSecretRedaction(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+from toolwatch.redact import redact_url
+
+
+class FailClosedRebuildTests(unittest.TestCase):
+    CANARY = "SECRETQ7"
+    SHAPES = [
+        "\\user:SECRETQ7%40example.com/",
+        "http://h/?next=//SECRETQ7@h",
+        "http://h/?u=SECRETQ7@h",
+        "http://h/?next=http%3A%2F%2FSECRETQ7%40h",
+        "http://h/?next=http%253A%252F%252FSECRETQ7%2540h",
+        "http://h/?x=1&u=SECRETQ7%40h#f=SECRETQ7@h",
+        "http://h/p?SECRETQ7@h",
+        "user:SECRETQ7%40example.com",
+    ]
+
+    def test_no_at_survives(self):
+        from urllib.parse import unquote
+        for url in self.SHAPES:
+            out = redact_url(url)
+            text = out
+            for _ in range(4):
+                self.assertNotIn("@", text, (url, out))
+                self.assertNotIn(self.CANARY, out, (url, out))
+                text = unquote(text)
+
+    def test_property_random_shapes(self):
+        import itertools
+        from urllib.parse import unquote
+        parts = ["http://h", "/", "?", "&", "#", "=", "u", "next", "SECRETQ7",
+                 "@", "%40", "%2540", "%3A", "%2F", ":", "\\\\", "//"]
+        for combo in itertools.product(parts, repeat=4):
+            url = "".join(combo)
+            out = redact_url(url)
+            text = out
+            for _ in range(4):
+                self.assertNotIn("@", text, (url, out))
+                text = unquote(text)
+
+    def test_clean_url_unchanged(self):
+        self.assertEqual(redact_url("http://h/p?a=1"), "http://h/p?a=1")
