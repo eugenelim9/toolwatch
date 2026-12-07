@@ -115,6 +115,9 @@ class TestSecretRedaction(unittest.TestCase):
             ("schemerel", "//operator:TWREL-scheme@127.0.0.1/health", "TWREL-scheme", "***"),
             ("userinfo", "user:TWREL-userinfo@host/x", "TWREL-userinfo", "***"),
         )
+        for _name, url, canary, _marker in shapes:
+            self.assertIn(canary, url)
+            self.assertNotIn("***", url)
         import os
         import tempfile
 
@@ -199,6 +202,9 @@ class TestSecretRedaction(unittest.TestCase):
             ("oneslash", "http:/user:TWEMB-slash@host.test/x?next=http://example.test/cb", "TWEMB-slash"),
             ("schemerel", "//user:TWEMB-rel@host.test/x?next=http://example.test/cb", "TWEMB-rel"),
         )
+        for _name, url, canary in shapes:
+            self.assertIn(canary, url)
+            self.assertNotIn("***", url)
         import os
         import tempfile
 
