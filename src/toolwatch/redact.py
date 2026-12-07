@@ -11,10 +11,17 @@ a character whose name contains COLON in any category, and any
 non-authority codepoint in the slash run. The password separator is that
 same colon class, not only ASCII ``:``.
 A password that exists only inside a non-sensitive query value is scrubbed.
+The stored string is never the caller string and never ``urlsplit``'s
+exception text. A parse failure stores ``blocked``. A successful parse is
+rebuilt from scheme, host, port, and path: userinfo is dropped, and a path
+segment is dropped when the segment or its percent-decoding contains ``@``.
 """
 import re
 import unicodedata
 import urllib.parse
+
+BLOCKED_URL = "blocked"
+PARSE_ERROR = "URL could not be stored"
 
 _EXACT = {"token", "key", "api_key", "secret", "password", "auth", "signature"}
 _COMPONENT = {"token", "key", "secret", "password", "auth", "signature"}
@@ -223,9 +230,8 @@ def _prepare_core(url):
     follows the scheme. Extra slashes (``http:///user:secret@host``) leave the
     password in the path. A ``://`` later in the query, fragment, or path is
     not that separator either. Collapse extra slashes to exactly two for the
-    parse, or prepend a dummy scheme, or insert the missing slash.
-    ``_restore_shape`` strips that change so the stored URL keeps the caller's
-    shape.
+    parse, or prepend a dummy scheme, or insert the missing slash. The stored
+    URL is rebuilt from the parsed parts; the caller's separators are not put back.
     """
     match = _SCHEME.match(url)
     if match and url[match.end():].startswith("//"):
@@ -243,38 +249,6 @@ def _prepare_core(url):
     return "http://" + url, "schemeless", "http://"
 
 
-def _restore_shape(redacted, mode, prefix):
-    if mode == "wrapped":
-        wrapper, inner_mode, inner_prefix = prefix
-        return _reapply_separator(_restore_shape(redacted, inner_mode, inner_prefix), wrapper)
-    if mode == "asis":
-        return redacted
-    if mode == "extra-slash":
-        scheme, slashes = prefix
-        marker = scheme + "//"
-        if redacted.lower().startswith(marker.lower()):
-            return scheme + ("/" * slashes) + redacted[len(marker):]
-        return redacted
-    marker = prefix + "//" if mode == "one-slash" else prefix
-    if redacted.lower().startswith(marker.lower()):
-        if mode == "one-slash":
-            return prefix + "/" + redacted[len(marker):]
-        return redacted[len(prefix):]
-    return redacted
-
-
-def _reapply_separator(redacted, wrapper):
-    prefix, seps = wrapper
-    match = _SCHEME.match(redacted)
-    if not match:
-        return prefix + redacted
-    after = redacted[match.end():]
-    count = len(seps)
-    if count and after.startswith("/" * count):
-        after = seps + after[count:]
-    return prefix + after
-
-
 def _looks_like_url(url):
     """True when ``url`` might carry userinfo or a query, not prose.
 
@@ -288,51 +262,74 @@ def _looks_like_url(url):
 
 
 def redact_url(url, *, embedded=True):
-    """Return ``url`` with userinfo and sensitive query values replaced."""
+    """Return a stored URL: ``blocked``, or a rebuild with userinfo removed."""
     if not isinstance(url, str) or not url:
         return url
     url = _cut_controls(url)
     if not _looks_like_url(url):
         return url
     try:
-        prepared, mode, prefix = _prepare_for_parse(url)
+        prepared, _mode, _prefix = _prepare_for_parse(url)
         parts = urllib.parse.urlsplit(prepared)
-        netloc = parts.netloc
-        if parts.username is not None or parts.password is not None:
-            host = parts.hostname or ""
-            if ":" in host and not host.startswith("["):
-                host = f"[{host}]"
-            port = f":{parts.port}" if parts.port else ""
-            if parts.password is not None:
-                netloc = f"{_REDACTED}:{_REDACTED}@{host}{port}"
-            else:
-                netloc = f"{_REDACTED}@{host}{port}"
-        query = _redact_query(parts.query, embedded=embedded)
-        fragment = parts.fragment
-        if "=" in (parts.fragment or ""):
-            fragment = _redact_query(parts.fragment, embedded=embedded)
+        return _stored_from_parts(parts, embedded=embedded)
     except ValueError:
-        return _redact_query_tails(url)
-    if netloc == parts.netloc and query == parts.query and fragment == parts.fragment:
-        return url
-    rebuilt = urllib.parse.urlunsplit((parts.scheme, netloc, parts.path, query, fragment or ""))
-    return _restore_shape(rebuilt, mode, prefix)
+        return BLOCKED_URL
 
 
-def _redact_query_tails(url):
-    """Redact ``?query`` and ``#fragment`` when authority parsing fails."""
-    def _tail(text, mark):
-        head, sep, tail = text.partition(mark)
-        if not sep:
-            return text
-        rest, frag_sep, frag = tail.partition("#") if mark == "?" else (tail, "", "")
-        redacted = _redact_query(rest)
-        if mark == "?" and frag_sep:
-            frag_redacted = _redact_query(frag) if "=" in frag else frag
-            return f"{head}?{redacted}#{frag_redacted}"
-        return f"{head}{mark}{redacted}"
+def stored_error(text, urls=()):
+    """Return a fixed message when ``urlsplit`` cannot accept a source URL.
 
-    return _tail(_tail(url, "?"), "#")
+    Search-and-replace is not the control. The exception text quotes the
+    netloc, so a failed parse must not keep ``text``.
+    """
+    for url in urls:
+        if _parse_rejected(url):
+            return PARSE_ERROR
+    return scrub_text(text, urls)
+
+
+def _parse_rejected(url):
+    if not isinstance(url, str) or not url:
+        return False
+    cut = _cut_controls(url)
+    if not _looks_like_url(cut):
+        return False
+    try:
+        prepared, _mode, _prefix = _prepare_for_parse(cut)
+        parts = urllib.parse.urlsplit(prepared)
+        parts.port
+        parts.hostname
+    except ValueError:
+        return True
+    return False
+
+
+def _stored_from_parts(parts, *, embedded):
+    host = parts.hostname or ""
+    if host and ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    port = f":{parts.port}" if parts.port else ""
+    path = _drop_at_segments(parts.path or "")
+    query = _redact_query(parts.query, embedded=embedded)
+    fragment = parts.fragment or ""
+    if "=" in fragment:
+        fragment = _redact_query(fragment, embedded=embedded)
+    return urllib.parse.urlunsplit((parts.scheme, host + port, path, query, fragment))
+
+
+def _drop_at_segments(path):
+    pieces = path.split("/")
+    kept = [piece for piece in pieces if not _segment_has_at(piece)]
+    rebuilt = "/".join(kept)
+    if path.startswith("/") and not rebuilt.startswith("/"):
+        rebuilt = "/" + rebuilt
+    return rebuilt
+
+
+def _segment_has_at(segment):
+    if "@" in segment:
+        return True
+    return "@" in urllib.parse.unquote(segment)
 
 
 def secret_values(url):

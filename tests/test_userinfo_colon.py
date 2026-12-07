@@ -68,7 +68,8 @@ class TestUserinfoColonConfusable(unittest.TestCase):
                 redacted = redact_url(url)
                 self.assertNotEqual(redacted, url)
                 self.assertNotIn(canary, redacted)
-                self.assertIn("***:***@", redacted)
+                self.assertNotIn("@", redacted)
+                self.assertIn("host.test", redacted)
                 self.assertIn(canary, secret_values(url))
                 # The NFKC error quotes the netloc, not the whole URL.
                 quoted = "netloc 'user" + url.split("user", 1)[1].split("/", 1)[0] + "'"
@@ -194,7 +195,8 @@ class TestUserinfoColonConfusable(unittest.TestCase):
                     row = next(item for item in report["targets"] if item["id"] == name)
                     self.assertNotEqual(row["url"], url)
                     self.assertNotIn(canary, row["url"])
-                    self.assertIn("***", row["url"])
+                    self.assertNotIn("@", row["url"])
+                    self.assertIn("host.test", row["url"])
 
 
 if __name__ == "__main__":

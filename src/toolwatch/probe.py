@@ -6,7 +6,7 @@ import time
 import urllib.parse
 from datetime import datetime, timezone
 
-from .redact import redact_url, scrub_obj, scrub_text
+from .redact import redact_url, scrub_obj, stored_error
 from .shape import diff_shape, fingerprint, validate_schema
 from .ssrf import UnsafeURL, pinned_address
 
@@ -76,7 +76,7 @@ def check_targets(targets, *, allow_private=False, timeout=5.0, rate_limit_secon
         urls = [raw_url] if isinstance(raw_url, str) else []
         row["url"] = redact_url(raw_url) if isinstance(raw_url, str) else row.get("url")
         if row.get("error"):
-            row["error"] = scrub_text(row["error"], urls)
+            row["error"] = stored_error(row["error"], urls)
         row = scrub_obj(row, urls)
         row.pop("observed_shape", None)
         row.pop("observed_tools", None)

@@ -185,7 +185,10 @@ class TestSecretRedaction(unittest.TestCase):
                     self.assertNotIn(canary, cli.stdout)
                     self.assertNotIn(canary, cli.stderr)
                 row = next(item for item in report["targets"] if item["id"] == name)
-                self.assertIn(marker, row["url"])
+                if marker == "***":
+                    self.assertNotIn("@", row["url"])
+                else:
+                    self.assertIn(marker, row["url"])
                 self.assertNotIn(canary, row["url"])
             self.assertIn("ok=1", next(item for item in report["targets"] if item["id"] == "path")["url"])
             self.assertIn("127.0.0.1", next(item for item in report["targets"] if item["id"] == "oneslash")["url"])
@@ -288,7 +291,7 @@ class TestSecretRedaction(unittest.TestCase):
                     self.assertNotIn(canary.encode(), sqlite_blob, name)
                 with self.subTest(shape=name, sink="url"):
                     row = next(item for item in report["targets"] if item["id"] == name)
-                    self.assertIn("***", row["url"])
+                    self.assertNotIn("@", row["url"])
                     self.assertNotIn(canary, row["url"])
                     self.assertIn("host.test", row["url"])
                     self.assertIn("example.test", row["url"])
@@ -390,7 +393,7 @@ class TestSecretRedaction(unittest.TestCase):
                 with self.subTest(shape=name, sink="url"):
                     row = next(item for item in report["targets"] if item["id"] == name)
                     self.assertNotEqual(row["url"], url)
-                    self.assertIn("***", row["url"])
+                    self.assertNotIn("@", row["url"])
                     self.assertNotIn(canary, row["url"])
                     self.assertIn("host.test", row["url"])
                     if "example.test" in url:
@@ -453,7 +456,7 @@ class TestSecretRedaction(unittest.TestCase):
                 )
             row = report["targets"][0]
             self.assertNotEqual(row["url"], url)
-            self.assertIn("***:***@", row["url"])
+            self.assertNotIn("@", row["url"])
             self.assertNotIn(canary, row["url"])
             self.assertIn("host.test", row["url"])
             blob = db.read_bytes()
@@ -500,7 +503,8 @@ class TestSecretRedaction(unittest.TestCase):
                 redacted = redact_url(url)
                 self.assertNotEqual(redacted, url)
                 self.assertNotIn(canary, redacted)
-                self.assertIn("***", redacted)
+                if "@" in url:
+                    self.assertNotIn("@", redacted)
                 if "token=" in url:
                     self.assertIn("token=***", redacted)
                 if "@" in url and "token=" not in url:
@@ -527,7 +531,7 @@ class TestSecretRedaction(unittest.TestCase):
                 redacted = redact_url(url)
                 self.assertNotEqual(redacted, url)
                 self.assertNotIn(canary, redacted)
-                self.assertIn("***:***@", redacted)
+                self.assertNotIn("@", redacted)
                 self.assertIn("host.test", redacted)
                 self.assertIn(canary, secret_values(url))
 
@@ -574,7 +578,7 @@ class TestSecretRedaction(unittest.TestCase):
             redacted = redact_url(url)
             self.assertNotEqual(redacted, url, "U+%04X" % ord(ch))
             self.assertNotIn(canary, redacted, "U+%04X" % ord(ch))
-            self.assertIn("***:***@", redacted, "U+%04X" % ord(ch))
+            self.assertNotIn("@", redacted, "U+%04X" % ord(ch))
 
         runs = (
             "\u2215", "\u2044", "\u29f8", "\u1735", "\uff0f",
@@ -589,7 +593,7 @@ class TestSecretRedaction(unittest.TestCase):
             redacted = redact_url(url)
             self.assertNotEqual(redacted, url, "U+%04X" % ord(ch))
             self.assertNotIn(canary, redacted, "U+%04X" % ord(ch))
-            self.assertIn("***:***@", redacted, "U+%04X" % ord(ch))
+            self.assertNotIn("@", redacted, "U+%04X" % ord(ch))
             self.assertIn(canary, secret_values(url), "U+%04X" % ord(ch))
 
         colons = ("\uff1a", "\ufe55", "\ufe13", "\u2236", "\u02f8", "\ua789", "\u1365")
@@ -601,7 +605,7 @@ class TestSecretRedaction(unittest.TestCase):
             redacted = redact_url(url)
             self.assertNotEqual(redacted, url, "U+%04X" % ord(ch))
             self.assertNotIn(canary, redacted, "U+%04X" % ord(ch))
-            self.assertIn("***:***@", redacted, "U+%04X" % ord(ch))
+            self.assertNotIn("@", redacted, "U+%04X" % ord(ch))
             self.assertIn(canary, secret_values(url), "U+%04X" % ord(ch))
 
     def _assert_userinfo_absent_from_sinks(self, shapes):
@@ -615,7 +619,7 @@ class TestSecretRedaction(unittest.TestCase):
             redacted = redact_url(url)
             self.assertNotEqual(redacted, url, _name)
             self.assertNotIn(canary, redacted, _name)
-            self.assertIn("***:***@", redacted, _name)
+            self.assertNotIn("@", redacted, _name)
             self.assertIn(canary, secret_values(url), _name)
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -700,7 +704,7 @@ class TestSecretRedaction(unittest.TestCase):
                 with self.subTest(shape=name, sink="url"):
                     row = next(item for item in report["targets"] if item["id"] == name)
                     self.assertNotEqual(row["url"], url)
-                    self.assertIn("***:***@", row["url"])
+                    self.assertNotIn("@", row["url"])
                     self.assertNotIn(canary, row["url"])
                     self.assertIn("host.test", row["url"])
                     if "evil.test" in url:

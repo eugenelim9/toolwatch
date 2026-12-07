@@ -84,7 +84,8 @@ class TestUts39SeparatorConfusables(unittest.TestCase):
                 redacted = redact_url(url)
                 self.assertNotEqual(redacted, url)
                 self.assertNotIn(canary, redacted)
-                self.assertIn("***", redacted)
+                self.assertNotIn("@", redacted)
+                self.assertIn("host.test", redacted)
                 self.assertIn(canary, secret_values(url))
 
     def test_confusable_separators_absent_from_every_sink(self):
