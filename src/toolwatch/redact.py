@@ -1,9 +1,10 @@
 """Remove URL credentials before a probe result is stored or printed.
 
 The live request still uses the original URL. Only retained text is scrubbed.
-Schemeless, one-slash, and scheme-relative URLs are scrubbed too: a missing
-``://``, or a ``://`` that appears only later in the query, fragment, or path,
-is not a reason to keep a query token or userinfo.
+Schemeless, one-slash, scheme-relative, and extra-slash URLs are scrubbed too:
+a missing ``://``, extra slashes after the scheme (``http:///``), or a ``://``
+that appears only later in the query, fragment, or path, is not a reason to
+keep a query token or userinfo.
 """
 import re
 import urllib.parse
@@ -28,16 +29,22 @@ _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 def _prepare_for_parse(url):
     """Return ``(parseable, mode, prefix)`` so userinfo and query are visible.
 
-    ``urlsplit`` only treats userinfo as the authority when ``//`` follows the
-    scheme. A ``://`` later in the query, fragment, or path is not that
-    separator: ``user:secret@host/x?next=http://other`` would otherwise keep
-    the password. Prepend a dummy scheme, or insert the missing slash.
+    ``urlsplit`` only treats userinfo as the authority when exactly ``//``
+    follows the scheme. Extra slashes (``http:///user:secret@host``) leave the
+    password in the path. A ``://`` later in the query, fragment, or path is
+    not that separator either. Collapse extra slashes to exactly two for the
+    parse, or prepend a dummy scheme, or insert the missing slash.
     ``_restore_shape`` strips that change so the stored URL keeps the caller's
     shape.
     """
     match = _SCHEME.match(url)
     if match and url[match.end():].startswith("//"):
-        return url, "asis", ""
+        rest = url[match.end():]
+        slashes = len(rest) - len(rest.lstrip("/"))
+        if slashes == 2:
+            return url, "asis", ""
+        scheme = url[:match.end()]
+        return scheme + "//" + rest[slashes:], "extra-slash", (scheme, slashes)
     if match and url[match.end():].startswith("/"):
         prefix = url[:match.end()]
         return prefix + "/" + url[match.end():], "one-slash", prefix
@@ -48,6 +55,12 @@ def _prepare_for_parse(url):
 
 def _restore_shape(redacted, mode, prefix):
     if mode == "asis":
+        return redacted
+    if mode == "extra-slash":
+        scheme, slashes = prefix
+        marker = scheme + "//"
+        if redacted.lower().startswith(marker.lower()):
+            return scheme + ("/" * slashes) + redacted[len(marker):]
         return redacted
     marker = prefix + "//" if mode == "one-slash" else prefix
     if redacted.lower().startswith(marker.lower()):
