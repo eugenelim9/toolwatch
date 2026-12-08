@@ -162,5 +162,33 @@ python -m unittest discover
 `tests` adds `src/` to `sys.path` so discovery imports this checkout. Fixture servers are local. No network spend.
 
 
+## Alternatives
+
+*Written with AI assistance and reviewed by a human. Product names belong to their owners; we are not affiliated with them. Competitor facts come from the public pages linked below and may have changed; check before deciding.* Last checked: 2026-12-08.
+
+**Short answer.** If you need multi-region alerts, status pages, on-call or an SLA, use a hosted monitor. If you want a free, local, dependency-free check that tells you when an MCP server's `tools/list` names or an API's response shape changed, toolwatch is a small option for that one job.
+
+| Question | toolwatch | General uptime monitors (UptimeRobot, Pingdom) | Code-based synthetic monitors (Checkly) | Hosted MCP monitors |
+|---|---|---|---|---|
+| Runs where | Your machine/CI, one process | Vendor probes | Vendor probes | Vendor probes |
+| Regions | One vantage point only | UptimeRobot: multi-region on paid plans, free monitors use one region ([help](https://help.uptimerobot.com/en/articles/11358522)). Pingdom: not checked | By plan: 6 locations on Hobby, 21 on Team ([pricing](https://www.checklyhq.com/pricing/)) | Varies |
+| MCP `tools/list` name drift | Yes (names; `inputSchema` only if the baseline includes it) | No MCP `tools/list` drift monitor found on their public pages. UptimeRobot has an MCP server for managing its monitors, not for monitoring MCP servers ([source](https://uptimerobot.com/mcp/)). Pingdom: not verified | Could be scripted with an API or Browser check; not a built-in feature that we found | Some do, e.g. [watchfor.io](https://watchfor.io/mcp-monitoring) hashes names, descriptions and inputSchemas |
+| Calls MCP tools | No, lists only | n/a | Custom | Some can (e.g. [upbutler.com](https://upbutler.com)) |
+| Alerting, status page, on-call | No (JSON report + exit code) | Yes | Yes | Yes |
+| Cost | Free, MIT licensed | UptimeRobot: free plan and paid. Pingdom: paid, trial only ([pricing](https://www.pingdom.com/pricing/)) | Free Hobby tier and paid tiers ([pricing](https://www.checklyhq.com/pricing/)) | Varies |
+| Data location | Local SQLite | Vendor cloud | Vendor cloud | Vendor cloud |
+
+### When toolwatch is not the right choice
+- You need an SLA, multi-region confirmation or paging.
+- You need to exercise tool calls end to end.
+- You can't run Python 3.10+ (not on PyPI yet; install from a clone).
+
+### When it fits
+- Pre-merge/CI check: "did the MCP servers we depend on rename or drop a tool?"
+- Solo developers who want history in a local file and no account.
+
+### Honest limits
+Synthetic check from one process and one network path. Not an uptime guarantee. `mcp-stdio` targets run operator-defined commands unsandboxed.
+
 ---
 Made by Astropunch (https://astropunch.shop). This project is AI-assisted: written and reviewed by an AI agent team with human oversight. Independent; not affiliated with any registry or model vendor.
