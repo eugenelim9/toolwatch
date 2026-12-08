@@ -145,6 +145,12 @@ Tools:
 - Responses are capped at 1 MB. Default timeout is 5 seconds.
 - History is a local SQLite file on this machine. The CLI writes it only when you pass `--db`. The MCP server always uses the operator database: `--db`, `TOOLWATCH_DB`, or the user data directory. It is created with owner-only permissions. On Windows that is an explicit DACL, not a Unix mode bit. Tool clients cannot choose the path.
 
+## Glama listing
+
+[![toolwatch MCP server](https://glama.ai/mcp/servers/eugenelim9/toolwatch/badges/score.svg)](https://glama.ai/mcp/servers/eugenelim9/toolwatch)
+
+Glama indexes this server: you can browse its tools, see its quality score and try it in [MCP Inspector](https://glama.ai/mcp/inspector) at https://glama.ai/mcp/servers/eugenelim9/toolwatch.
+
 ## Tests
 
 From the repository root:
