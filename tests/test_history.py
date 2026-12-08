@@ -85,6 +85,30 @@ class TestHistory(unittest.TestCase):
             self.assertEqual(again["targets"][0]["status"], "up")
             self.assertFalse(again["targets"][0]["drift"])
 
+    def test_sticky_baseline_full_sequence_first_drift_accept_clean(self):
+        # Break: any step of first run -> drift -> accept -> clean run
+        # losing the baseline, so a later run drifts (or never does).
+        with tempfile.TemporaryDirectory() as tmp:
+            db = str(Path(tmp) / "history.sqlite")
+            kwargs = {"allow_private": True, "rate_limit_seconds": 0, "timeout": 2, "db_path": db}
+            first = check_targets([{"id": "api", "kind": "http", "url": self.base + "/a"}], **kwargs)
+            self.assertEqual(first["targets"][0]["status"], "up")
+            self.assertFalse(first["targets"][0]["drift"])
+            drifted = check_targets([{"id": "api", "kind": "http", "url": self.base + "/b"}], **kwargs)
+            self.assertEqual(drifted["targets"][0]["status"], "drift")
+            self.assertTrue(drifted["targets"][0]["drift"])
+            accepted = check_targets(
+                [{"id": "api", "kind": "http", "url": self.base + "/b"}],
+                accept_snapshot=True,
+                **kwargs,
+            )
+            self.assertEqual(accepted["targets"][0]["status"], "up")
+            self.assertFalse(accepted["targets"][0]["drift"])
+            clean = check_targets([{"id": "api", "kind": "http", "url": self.base + "/b"}], **kwargs)
+            self.assertEqual(clean["targets"][0]["status"], "up")
+            self.assertFalse(clean["targets"][0]["drift"])
+            self.assertEqual(list_drift(db), [])
+
     def test_non_json_first_observation_is_sticky_baseline(self):
         # Break: a later JSON body staying up because the text observation was not saved.
         class Flip(BaseHTTPRequestHandler):
