@@ -262,15 +262,17 @@ def _assign_job(proc):
 def _kill_tree(proc, job):
     """Kill the child and every descendant. Runs before any pipe is closed or waited on."""
     if os.name == "nt":
-        # taskkill walks the live tree first (before the parent's death orphans it); the job is the backstop.
-        try:
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=10, check=False)
-        except (OSError, subprocess.SubprocessError):
-            pass
         if job is not None:
+            # The Job Object ends the whole tree atomically and instantly: no process walking, no race.
             k32, handle = job
             k32.TerminateJobObject(handle, 1)
             k32.CloseHandle(handle)
+        else:
+            # Fallback only: taskkill can take seconds on a loaded machine, so it is not the primary path.
+            try:
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=10, check=False)
+            except (OSError, subprocess.SubprocessError):
+                pass
     else:
         try:
             os.killpg(proc.pid, signal.SIGKILL)
