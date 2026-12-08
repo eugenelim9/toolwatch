@@ -78,6 +78,15 @@ JSON only. `allow_private` in the file is ignored. Private, loopback, and link-l
 
 If an HTTP target has no `shape`, the first observation is saved as a sticky baseline in SQLite, including a non-JSON body (its media type). Later shape changes, including text becoming JSON, are `drift` until you pass `--accept-snapshot`. A configured `shape` or `expected_tools` is the expectation and is not overwritten by the database. An MCP target with no `expected_tools` saves the `tools/list` names and any `inputSchema`. A later name or schema change is `drift`. A name-only `expected_tools` list compares names, not schemas.
 
+Worked example, for a target with no `shape` and a `--db` history file: the first check saves the response shape as the baseline and reports `up`. If the API later returns a different shape, the check reports `drift` and keeps reporting it on every run. When that change is expected, run once with `--accept-snapshot` to replace the baseline with the new shape; that run and later checks against the new shape report `up` again.
+
+```sh
+toolwatch check --config config.json --db ~/.local/share/toolwatch/history.sqlite   # first run: baseline saved, up
+toolwatch check --config config.json --db ~/.local/share/toolwatch/history.sqlite   # shape changed: drift
+toolwatch check --config config.json --db ~/.local/share/toolwatch/history.sqlite --accept-snapshot  # accept the new shape: up
+toolwatch check --config config.json --db ~/.local/share/toolwatch/history.sqlite   # clean run: up
+```
+
 JSON Schema support is only `type`, `properties`, `required`, `items`, `additionalProperties`, and `enum`. It is not a full validator. `integer` does not accept booleans. `number` accepts integers and floats.
 
 ## CLI
