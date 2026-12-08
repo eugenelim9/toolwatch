@@ -1,12 +1,14 @@
 # toolwatch
 
+<!-- mcp-name: io.github.eugenelim9/toolwatch -->
+
 Notice when an MCP server or HTTP API you depend on goes down, slows, or changes shape. A dependency-free Python CLI and stdio MCP server that probes endpoints you configure and records status, latency, content type, TLS expiry, response-shape drift, a small JSON Schema subset, and `tools/list` name drift. History is a local SQLite file.
 
 This is a synthetic check from **one process and one network path**. It is not a multi-region SLA, an uptime guarantee, or a proof that the service is correct for every caller.
 
 ## 30-second start
 
-Python 3.10+, no third-party dependencies. Not on PyPI yet, so install from a clone:
+Python 3.10+, no third-party dependencies. Not on PyPI yet (planned name: `astropunch-toolwatch`), so install from a clone:
 
 ```sh
 git clone https://github.com/eugenelim9/toolwatch && cd toolwatch

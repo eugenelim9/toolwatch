@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "toolwatch"
+name = "astropunch-toolwatch"
 version = "0.1.0"
 description = "One-location freshness and drift probes for HTTP and MCP endpoints. Not an SLA."
 readme = "README.md"
@@ -21,6 +21,7 @@ classifiers = [
 [project.scripts]
 toolwatch = "toolwatch.__main__:main"
 toolwatch-mcp = "toolwatch.mcp_server:main"
+astropunch-toolwatch = "toolwatch.mcp_server:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
