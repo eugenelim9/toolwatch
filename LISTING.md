@@ -25,7 +25,7 @@ Name: `io.github.eugenelim9/toolwatch`
 
 Description: Freshness and drift probes for MCP servers and HTTP APIs, from one location. Not an SLA.
 
-Package, after PyPI publish only: `astropunch-toolwatch` 0.1.0 on `https://pypi.org`, stdio, runtime hint `uvx`. The `astropunch-toolwatch` console script launches the MCP server, so `uvx astropunch-toolwatch` runs it.
+Package (published to PyPI 2026-12-08): `astropunch-toolwatch` 0.1.0 on `https://pypi.org`, stdio, runtime hint `uvx`. The `astropunch-toolwatch` console script launches the MCP server, so `uvx astropunch-toolwatch` runs it.
 
 Run command for clients: `toolwatch-mcp --config config.json` (env: `TOOLWATCH_CONFIG`, `TOOLWATCH_DB`, `TOOLWATCH_ALLOW_PRIVATE`, `TOOLWATCH_RATE_LIMIT`).
 

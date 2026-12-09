@@ -8,7 +8,7 @@ This is a synthetic check from **one process and one network path**. It is not a
 
 ## 30-second start
 
-Python 3.10+, no third-party dependencies. Not on PyPI yet (planned name: `astropunch-toolwatch`), so install from a clone:
+Python 3.10+, no third-party dependencies. On PyPI as `astropunch-toolwatch` (`uvx astropunch-toolwatch` or `pip install astropunch-toolwatch`), or install from a clone:
 
 ```sh
 git clone https://github.com/eugenelim9/toolwatch && cd toolwatch
@@ -181,7 +181,7 @@ python -m unittest discover
 ### When toolwatch is not the right choice
 - You need an SLA, multi-region confirmation or paging.
 - You need to exercise tool calls end to end.
-- You can't run Python 3.10+ (not on PyPI yet; install from a clone).
+- You can't run Python 3.10+ (PyPI and clone installs both need it).
 
 ### When it fits
 - Pre-merge/CI check: "did the MCP servers we depend on rename or drop a tool?"
