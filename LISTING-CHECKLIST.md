@@ -38,8 +38,8 @@ Status marks: DONE, NEEDS-EUGENE, NEEDS-BROWSER-LOGIN, CLOSED (not accepting sub
 | Step | Status |
 |---|---|
 | Paste-ready line under Monitoring (in LISTING.md) | DONE |
-| Glama listing and README backlink, required before merge | NEEDS-EUGENE |
-| Fork and open the pull request. Not opened | NEEDS-BROWSER-LOGIN |
+| Glama listing and README backlink, required before merge: https://glama.ai/mcp/servers/eugenelim9/toolwatch | DONE |
+| Fork and open the pull request: https://github.com/punkpeye/awesome-mcp-servers/pull/22212 (combined PR for both servers, opened 2026-12-08) | OPEN |
 | `awesome-remote-mcp-servers` | CLOSED for this server (no remote URL) |
 
 ## PyPI
