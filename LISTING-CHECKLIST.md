@@ -21,8 +21,8 @@ Status marks: DONE, NEEDS-EUGENE, NEEDS-BROWSER-LOGIN, CLOSED (not accepting sub
 | `server.json` for `io.github.eugenelim9/toolwatch`, description 88 characters (limit 100), stdio package `astropunch-toolwatch` 0.1.0 | DONE |
 | `<!-- mcp-name: io.github.eugenelim9/toolwatch -->` in README | DONE |
 | `astropunch-toolwatch` console script launching the MCP server (so `uvx astropunch-toolwatch` works) | DONE |
-| Publish `astropunch-toolwatch` 0.1.0 to PyPI first; the registry checks the README marker on the PyPI page | NEEDS-EUGENE |
-| `mcp-publisher login github` (device flow), then `mcp-publisher publish` | NEEDS-BROWSER-LOGIN |
+| Publish `astropunch-toolwatch` 0.1.0 to PyPI first; the registry checks the README marker on the PyPI page | DONE (PyPI /json 200) |
+| `mcp-publisher login github` (device flow), then `mcp-publisher publish` | DONE (published 2026-12-08; registry API search returns io.github.eugenelim9/toolwatch 0.1.0) |
 
 ## Glama
 
