@@ -133,6 +133,27 @@ Tools:
 
 `tools/list` names are compared. `inputSchema` is compared when a saved baseline or an expected tool object includes one. Tools are not called. HTTP MCP is JSON-RPC POST, with a minimal SSE `data:` parser. Stdio is newline-delimited JSON-RPC. This is not a full Streamable HTTP client. Invalid tool arguments return JSON-RPC `-32602` and do not stop the stdio loop. A line that is not JSON returns `-32700`. A target missing `id`, or using `target_id` instead, is `-32602`, not an internal database error.
 
+### Client config
+
+Add the server to an MCP client (Claude Desktop, Cursor, and similar) with a `mcpServers` entry. Use the installed script, or `uvx` with no install:
+
+```json
+{
+  "mcpServers": {
+    "toolwatch": {
+      "command": "uvx",
+      "args": ["astropunch-toolwatch", "--config", "/path/to/config.json"],
+      "env": {
+        "TOOLWATCH_DB": "/path/to/history.sqlite",
+        "TOOLWATCH_RATE_LIMIT": "0.5"
+      }
+    }
+  }
+}
+```
+
+After `pip install`, use `"command": "toolwatch-mcp"` and drop the package name from `args`. The `env` block is optional and takes the variables listed above. To check it by hand, run the same command and send a `tools/list` request on stdin.
+
 ## Limits and security
 
 - Observations are from one process and one network path, not a multi-region SLA or uptime guarantee.
