@@ -1,0 +1,4 @@
+include server.json glama.json LICENSE README.md
+recursive-include tests *.py
+recursive-include tests/fixtures *
+global-exclude __pycache__ *.pyc
